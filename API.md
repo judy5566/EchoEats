@@ -6,8 +6,6 @@
 **Verification:** 12/12 isolated HTTP integration tests passed on 11 December 2026.  
 **Scope:** All **16 explicitly implemented business/health API routes** in that source. The website root `/`, FastAPI documentation routes, and static assets are explained separately.
 
-> **Version note:** This reference describes the saved application code, not a verified snapshot of GitHub's current `main` branch. If the team made backend changes after 14 November 2026, compare `application/backend/main.py` before considering this documentation final.
-
 ## 1. Access and conventions
 
 | Item | Implementation |
