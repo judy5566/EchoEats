@@ -20,7 +20,7 @@ EchoEats helps restaurants, cafés, and bakeries offer surplus food at reduced p
 
 ## 1. Open EchoEats
 
-EchoEats runs locally on your computer. For the complete setup instructions and prerequisites, see the repository's [README](../README.md).
+EchoEats runs locally on your computer. For the complete setup instructions and prerequisites, see the repository's [README](README.md).
 
 1. Download and extract the EchoEats project from GitHub.
 2. Open the application folder containing the startup scripts.
@@ -28,7 +28,7 @@ EchoEats runs locally on your computer. For the complete setup instructions and 
 4. Keep the Terminal or command window open. In Safari or Chrome, visit **http://127.0.0.1:8765**.
 5. On the homepage, select **Explore today's deals** to browse, or **Log in / Sign up** to open an account.
 
-![EchoEats homepage, with buttons to explore deals or log in](images/home.png)
+![EchoEats homepage, with buttons to explore deals or log in](home.png)
 
 *Figure UG-1. EchoEats homepage showing the two main starting options.*
 
@@ -41,7 +41,7 @@ EchoEats runs locally on your computer. For the complete setup instructions and 
 3. Click **Log in**. EchoEats opens the consumer or vendor area according to the account type.
 4. For a demonstration, the login screen also provides **Consumer demo** and **Vendor demo** options.
 
-![Login form showing email and password fields and demonstration account options](images/login.png)
+![Login form showing email and password fields and demonstration account options](login.png)
 
 *Figure UG-2. Log in using an existing account or the demonstration options.*
 
@@ -53,7 +53,7 @@ EchoEats runs locally on your computer. For the complete setup instructions and 
 4. Enter your email and a password of at least eight characters.
 5. Select **Create account** and then log in using your details.
 
-![Sign-up form with consumer and vendor account fields](images/signup.png)
+![Sign-up form with consumer and vendor account fields](signup.png)
 
 *Figure UG-3. Sign-up form; the additional business fields apply to vendor accounts.*
 
@@ -70,7 +70,7 @@ To leave your account, use **Log out** in the top navigation.
 5. Select **Clear** to remove filters and start again.
 6. Select the arrow on a food card to open its full details.
 
-![Explore screen with search and food filtering controls](images/explore-search.png)
+![Explore screen with search and food filtering controls](explore-search.png)
 
 *Figure UG-4. Explore page with the search bar and food filtering controls.*
 
@@ -78,7 +78,7 @@ To leave your account, use **Log out** in the top navigation.
 
 Before reserving, review the food name, description, vendor, current price, available portions, and pickup deadline. A listing that is no longer eligible for pickup cannot be reserved.
 
-![Food detail panel showing current price, available portions and reservation controls](images/food-details.png)
+![Food detail panel showing current price, available portions and reservation controls](food-details.png)
 
 *Figure UG-5. Food details and quantity selection before placing a reservation.*
 
@@ -91,7 +91,7 @@ Before reserving, review the food name, description, vendor, current price, avai
 
 The selected quantity is removed from availability while the hold is active. The reserved price remains unchanged, even if the listing price changes later.
 
-![Pending reservation showing the countdown and checkout and cancellation controls](images/reservation-pending.png)
+![Pending reservation showing the countdown and checkout and cancellation controls](reservation-pending.png)
 
 *Figure UG-6. A Pending reservation shows its 15-minute countdown and available actions.*
 
@@ -102,11 +102,11 @@ The selected quantity is removed from availability while the hold is active. The
 3. Select **Confirm demo payment**. No card details or actual payment are needed.
 4. Return to **My reservations**. The order now shows **Confirmed** and has a pickup code.
 
-![Demo checkout window showing the order summary and confirmation button](images/demo-checkout.png)
+![Demo checkout window showing the order summary and confirmation button](demo-checkout.png)
 
 *Figure UG-7. Demo checkout displays the reserved order and confirmation button.*
 
-![Confirmed order showing its pickup code](images/pickup-code.png)
+![Confirmed order showing its pickup code](pickup-code.png)
 
 *Figure UG-8. Confirmed order with the code the customer shows at pickup.*
 
@@ -126,7 +126,7 @@ The selected quantity is removed from availability while the hold is active. The
 2. Select **Cancel · demo refund**, if the option is available for that order.
 3. The status changes to **Cancelled**, and a demo-refund confirmation appears. No money is transferred.
 
-![Confirmed order showing the cancel and demo refund action](images/cancel-confirmed.png)
+![Confirmed order showing the cancel and demo refund action](cancel-confirmed.png)
 
 *Figure UG-9. The demo-refund action is shown for an eligible confirmed order.*
 
@@ -148,7 +148,7 @@ The website keeps the order and its status in your history, including after a pa
 3. Review the food inventory table, prices, available quantities, listing status, and summary counts.
 4. Use **+ Add food** for a new listing, or **Edit** to update an existing listing.
 
-![Vendor My listings page with inventory and action controls](images/vendor-listings.png)
+![Vendor My listings page with inventory and action controls](vendor-listings.png)
 
 *Figure UG-10. Vendor dashboard with available food, quantities, and listing actions.*
 
@@ -163,11 +163,11 @@ The website keeps the order and its status in your history, including after a pa
 7. Scroll down and select **Add food listing** to save it.
 8. Return to **My listings** and check that the new food is shown.
 
-![Add surplus food form with listing fields](images/vendor-add-form.png)
+![Add surplus food form with listing fields](vendor-add-form.png)
 
 *Figure UG-11. Required food details, prices, quantity, and deadline fields.*
 
-![Bottom of Add surplus food form with pricing curve, photo and submit button](images/vendor-add-submit.png)
+![Bottom of Add surplus food form with pricing curve, photo and submit button](vendor-add-submit.png)
 
 *Figure UG-12. Pricing curve, optional photo, and Add food listing button.*
 
@@ -180,7 +180,7 @@ The website keeps the order and its status in your history, including after a pa
 
 Check the updated quantity and current price in the inventory table afterward.
 
-![Vendor Edit food listing form](images/vendor-edit.png)
+![Vendor Edit food listing form](vendor-edit.png)
 
 *Figure UG-13. Existing listing details can be reviewed and changed in the Edit form.*
 
@@ -199,7 +199,7 @@ To configure a listing's pricing, set its **Starting price**, **Minimum price**,
 1. Select **Orders** from the vendor navigation.
 2. Find the relevant customer order and confirm its food item, quantity, price, and **Confirmed** status.
 
-![Vendor Orders page with customer order cards and their statuses](images/vendor-orders.png)
+![Vendor Orders page with customer order cards and their statuses](vendor-orders.png)
 
 *Figure UG-14. The Orders page lists customer orders with their current statuses.*
 
@@ -208,11 +208,11 @@ To configure a listing's pricing, set its **Starting price**, **Minimum price**,
 5. When the food is handed over, select **Mark as collected**.
 6. Confirm that the status changes to **Collected** and the action button disappears.
 
-![Vendor order with matching pickup code and Mark as collected button](images/vendor-collect.png)
+![Vendor order with matching pickup code and Mark as collected button](vendor-collect.png)
 
 *Figure UG-15. The vendor compares the code and confirms collection.*
 
-![Vendor order after the status changes to Collected](images/vendor-collected.png)
+![Vendor order after the status changes to Collected](vendor-collected.png)
 
 *Figure UG-16. The order shows Collected after pickup confirmation.*
 
@@ -227,7 +227,7 @@ To configure a listing's pricing, set its **Starting price**, **Minimum price**,
 
 Preparation tasks are stored in the same browser's local storage and remain available when the page is refreshed or the browser is reopened. They may not automatically appear in a different browser or device.
 
-![Vendor preparation checklist with a task and priority control](images/vendor-tasks.png)
+![Vendor preparation checklist with a task and priority control](vendor-tasks.png)
 
 *Figure UG-17. Preparation checklist: add tasks, choose priority, mark complete, or delete.*
 
@@ -247,7 +247,7 @@ Select **Profile** to view your account details and available profile controls. 
 | **Order says Cancelled** | It cannot be checked out or collected in its cancelled state. |
 | **No card-payment screen appears** | Correct behavior: EchoEats is a demonstration application with simulated payments and refunds. |
 | **Changes to preparation tasks aren't on another device** | Preparation tasks are saved in browser local storage, not automatically shared between devices. |
-| **Website won't load** | Keep the startup window open and confirm the local address is `http://127.0.0.1:8765`. See the [README](../README.md) for more setup help. |
+| **Website won't load** | Keep the startup window open and confirm the local address is `http://127.0.0.1:8765`. See the [README](README.md) for more setup help. |
 
 ## 6. Reservation and order statuses
 
@@ -261,4 +261,4 @@ Select **Profile** to view your account details and available profile controls. 
 
 ---
 
-**Questions about setup?** See the [EchoEats README](../README.md). For technical architecture and original requirements, see the repository's [architecture](../architecture/) and [requirements](../Requirement/) folders.
+**Questions about setup?** See the [EchoEats README](README.md). For technical architecture and original requirements, see the repository's [architecture](architecture/) and [requirements](Requirement/) folders.
