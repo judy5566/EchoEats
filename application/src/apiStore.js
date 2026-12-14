@@ -6,7 +6,7 @@ async function call(path,method='GET',payload){
   try{result=await fetch(`/api${path}`,opts);}catch{throw Error('Cannot reach the EchoEats server. Start it using run_echoeats.py.');}
   let data;
   try{data=await result.json();}catch{throw Error(`Server error (${result.status}).`);}
-  if(!result.ok)throw Error(typeof data.detail==='string'?data.detail:typeof data.error==='string'?data.error:'Request failed');
+  if(!result.ok){const err=Error(typeof data.detail==='string'?data.detail:typeof data.error==='string'?data.error:'Request failed');err.status=result.status;throw err;}
   return data;
 }
 function readImage(file){
@@ -27,6 +27,10 @@ export const apiStore={
   collectReservation:id=>call(`/reservations/${encodeURIComponent(id)}/collect`,'POST',{}),
   updateProfile:values=>call('/profile','PATCH',values),
   changePassword:values=>call('/auth/change-password','POST',values),
+  verifyEmail:(email,code)=>call('/auth/verify-email','POST',{email,code}),
+  resendVerification:email=>call('/auth/resend-verification','POST',{email}),
+  forgotPassword:email=>call('/auth/forgot-password','POST',{email}),
+  resetPassword:values=>call('/auth/reset-password','POST',values),
   async uploadPhoto(file){
     if(!file?.type?.match(/^image\/(png|jpeg|webp)$/))throw Error('Choose a JPG, PNG, or WebP image.');
     if(file.size>2*1024*1024)throw Error('Photos must be smaller than 2 MB.');
