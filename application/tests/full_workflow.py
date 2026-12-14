@@ -23,7 +23,7 @@ def launch():
     temp=tempfile.TemporaryDirectory(prefix='ee-tests-')
     with socket.socket() as s:
         s.bind(('127.0.0.1',0)); port=s.getsockname()[1]
-    env=os.environ.copy(); env['ECHOEATS_DB_PATH']=str(Path(temp.name)/'test.sqlite3')
+    env=os.environ.copy(); env['ECHOEATS_DB_PATH']=str(Path(temp.name)/'test.sqlite3'); env['ECHOEATS_INBOX_PATH']=str(Path(temp.name)/'inbox.txt')
     server=subprocess.Popen([sys.executable,'-m','uvicorn','backend.main:app','--host','127.0.0.1','--port',str(port)],cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
     base=f'http://127.0.0.1:{port}'
     for _ in range(50):
@@ -46,7 +46,11 @@ def run():
         assert status(vendor.get(base+'/api/session'))['role']=='vendor'
         assert status(consumer.get(base+'/api/session'))['role']=='consumer'
         # Signup with own credentials
-        status(consumer2.post(base+'/api/auth/signup',json={'name':'Test customer','email':'testcustomer@example.test','password':'Strong1234','role':'consumer'}))
+        signed=status(consumer2.post(base+'/api/auth/signup',json={'name':'Test customer','email':'testcustomer@example.test','password':'Strong1234','role':'consumer'}))
+        assert signed['verification_required'] and status(consumer2.get(base+'/api/session')) is None
+        import re
+        code=re.findall(r'verification code is (\d{6})',(Path(temp.name)/'inbox.txt').read_text())[-1]
+        status(consumer2.post(base+'/api/auth/verify-email',json={'email':'testcustomer@example.test','code':code}))
         assert status(consumer2.get(base+'/api/session'))['role']=='consumer'
         count+=1;print('PASS 2. Consumer registration persists and signs in')
         start=time.time()
