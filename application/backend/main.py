@@ -9,6 +9,7 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import secrets
@@ -31,6 +32,7 @@ UPLOAD = ROOT / 'uploads'
 UPLOAD.mkdir(parents=True, exist_ok=True)
 SESSION_SECONDS = 30 * 60
 RESERVATION_SECONDS = 15 * 60
+PRICE_UPDATE_SECONDS = 15 * 60
 DEMO_PASSWORD = 'Demo12345!'
 
 app = FastAPI(title='EchoEats – Working Application', version='2.0.0', docs_url='/api/docs', openapi_url='/api/openapi.json')
@@ -188,6 +190,7 @@ def init_db():
 
 
 def price(food, at=None):
+    # Progress measures elapsed time; demand modifies the discount, not the floor.
     at=at or now()
     started=dtime(food['created_at']); deadline=dtime(food['pickup_deadline'])
     total=max((deadline-started).total_seconds(),1)
@@ -199,6 +202,7 @@ def price(food, at=None):
         progress=progress**2.2
     elif curve=='stepped':
         progress=int(progress*4)/4
+    # The previous price is a ceiling, and the vendor minimum is a floor.
     proposed=round(food['initial_price']*(1-min(0.85,progress*0.75*factor)),3)
     return round(max(food['min_price'],min(food['initial_price'],food['current_price'],proposed)),3)
 
@@ -210,12 +214,16 @@ def settle(db):
         db.execute("UPDATE reservations SET status='expired' WHERE id=? AND status='pending'",(r['id'],))
         db.execute("UPDATE listings SET quantity=quantity+? WHERE id=? AND active=1 AND pickup_deadline>? AND expires_at>?",
                    (r['quantity'],r['listing_id'],t,t))
-    foods=many(db,"SELECT * FROM listings WHERE active=1 AND pickup_deadline>? AND quantity>0",(t,))
+    # Reservation expiry remains frequent; prices are evaluated at most every 15 minutes.
+    at=dtime(t)
+    foods=many(db,"SELECT * FROM listings WHERE active=1 AND pickup_deadline>? AND expires_at>? AND quantity>0",(t,t))
     for food in foods:
-        nextprice=price(food)
-        if nextprice != food['current_price']:
-            db.execute('UPDATE listings SET current_price=?,last_price_update=? WHERE id=?',
-                       (nextprice,t,food['id']))
+        if (at-dtime(food['last_price_update'])).total_seconds() < PRICE_UPDATE_SECONDS:
+            continue
+        nextprice=price(food,at)
+        # Advance the timestamp even when the floor or a stepped interval keeps the price unchanged.
+        db.execute('UPDATE listings SET current_price=?,last_price_update=? WHERE id=?',
+                   (nextprice,t,food['id']))
 
 
 def public_user(u):
@@ -238,7 +246,7 @@ def get_user(request, db, required=True, role=None):
     return u
 
 
-def validate_listing(payload):
+def validate_listing(payload, creating=False):
     name=str(payload.get('name') or '').strip()
     category=str(payload.get('category') or '').strip()
     if not (1<=len(name)<=110): fail('Food name must be between 1 and 110 characters.')
@@ -249,8 +257,11 @@ def validate_listing(payload):
         original=float(payload.get('original_price'))
         initial=float(payload.get('initial_price'))
         minimum=float(payload.get('min_price'))
-    except (TypeError,ValueError):fail('Please enter valid quantities and prices.')
+    except (TypeError,ValueError,OverflowError):fail('Please enter valid quantities and prices.')
     if not (0<=qty<=9999):fail('Quantity must be between 0 and 9999.')
+    if creating and qty == 0: fail('New listings must have at least one portion.')
+    if not all(math.isfinite(x) and round(x,3)==x for x in (original,initial,minimum)):
+        fail('Prices must use no more than three decimal places.')
     if not (0<minimum<initial<=original<=10000):fail('Prices must follow original ≥ starting > minimum > 0.')
     try:
         pickup=dtime(payload['pickup_deadline']); expiry=dtime(payload['expires_at'])
@@ -400,7 +411,7 @@ def snapshot(request:Request):
 
 @app.post('/api/listings')
 def create_listing(request:Request,payload:dict):
-    form=validate_listing(payload)
+    form=validate_listing(payload, creating=True)
     with connection(write=True) as db:
         u=get_user(request,db,role='vendor')
         lid=ident();t=iso()
@@ -438,8 +449,10 @@ def deactivate_listing(listing_id:str,request:Request):
 @app.post('/api/reservations')
 def reserve(request:Request,payload:dict):
     listing_id=str(payload.get('listing_id') or '')
-    try:qty=int(payload.get('quantity'))
-    except (TypeError,ValueError):fail('Invalid quantity.')
+    try:
+        qty=int(payload.get('quantity'))
+        if qty != float(payload.get('quantity')): fail('Choose a whole number of portions.')
+    except (TypeError,ValueError,OverflowError):fail('Invalid quantity.')
     if qty<1 or qty>9999:fail('Choose a valid quantity.')
     with connection(write=True) as db:
         u=get_user(request,db,role='consumer')
