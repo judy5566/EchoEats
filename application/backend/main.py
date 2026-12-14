@@ -34,6 +34,13 @@ SESSION_SECONDS = 30 * 60
 RESERVATION_SECONDS = 15 * 60
 PRICE_UPDATE_SECONDS = 15 * 60
 DEMO_PASSWORD = 'Demo12345!'
+# Email verification and password reset codes (Phase 3 instructor corrections).
+# EchoEats is a local demo with no mail server, so "emails" are written to the
+# server window and to demo_inbox.txt instead of being sent over the internet.
+CODE_SECONDS = int(os.getenv('ECHOEATS_CODE_SECONDS', str(15 * 60)))  # code lifetime
+CODE_MAX_ATTEMPTS = 5          # wrong guesses allowed before a code stops working
+RESEND_WAIT_SECONDS = 60       # minimum gap between two codes for the same email
+INBOX = Path(os.getenv('ECHOEATS_INBOX_PATH', str(Path(__file__).resolve().parent.parent / 'demo_inbox.txt')))
 
 app = FastAPI(title='EchoEats – Working Application', version='2.0.0', docs_url='/api/docs', openapi_url='/api/openapi.json')
 
@@ -120,6 +127,12 @@ def init_db():
        failed_attempts INTEGER DEFAULT 0, locked_until TEXT,
        created_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS auth_codes (
+       id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
+       purpose TEXT NOT NULL CHECK(purpose IN ('verify','reset')),
+       code_hash TEXT NOT NULL, expires_at TEXT NOT NULL,
+       attempts INTEGER DEFAULT 0, used INTEGER DEFAULT 0, created_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS sessions (
        token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
        last_active TEXT NOT NULL
@@ -158,6 +171,10 @@ def init_db():
     ''')
     if 'refunded_at' not in [x[1] for x in db.execute('PRAGMA table_info(reservations)')]:
         db.execute('ALTER TABLE reservations ADD COLUMN refunded_at TEXT')
+    # Email verification column. Accounts that already existed (including the demo
+    # accounts) count as verified; new sign-ups are stored with 0 until confirmed.
+    if 'email_verified' not in [x[1] for x in db.execute('PRAGMA table_info(users)')]:
+        db.execute('ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 1')
     if db.execute('SELECT COUNT(*) FROM users').fetchone()[0] == 0:
         t = iso()
         vendor1, vendor2, consumer = 'demo-vendor-1', 'demo-vendor-2', 'demo-consumer-1'
@@ -289,6 +306,79 @@ def validate_listing(payload, creating=False):
                 pickup_deadline=iso(pickup),expires_at=iso(expiry),pricing_curve=curve)
 
 
+EMAIL_RE = r'[^\s@]+@[^\s@]+\.[^\s@]+'
+
+
+def password_problem(password):
+    """Return an error message if the password breaks the account rules, else None."""
+    if len(password)<8 or not re.search('[A-Za-z]',password) or not re.search('[0-9]',password):
+        return 'Password must have 8+ characters with a letter and a number.'
+    if len(password)>128: return 'Password must be 128 characters or fewer.'
+    return None
+
+
+def send_demo_email(email, subject, body):
+    """Simulated email delivery: prints the message and appends it to demo_inbox.txt."""
+    message=f"\n===== EchoEats demo email =====\nTo: {email}\nSubject: {subject}\n{body}\n(sent {iso()})\n"
+    print(message, flush=True)
+    try:
+        with open(INBOX,'a',encoding='utf-8') as f: f.write(message)
+    except OSError as exc: print('Could not write demo inbox:',exc)
+
+
+def issue_code(db, user, purpose):
+    """Create a fresh 6-digit code for 'verify' or 'reset' and email it.
+
+    Older unused codes of the same purpose are cancelled, so only the newest code works.
+    Only a hash of the code is stored in the database."""
+    code=f'{secrets.randbelow(1_000_000):06d}'
+    db.execute('UPDATE auth_codes SET used=1 WHERE user_id=? AND purpose=? AND used=0',(user['id'],purpose))
+    db.execute('INSERT INTO auth_codes(id,user_id,purpose,code_hash,expires_at,created_at) VALUES(?,?,?,?,?,?)',
+               (ident(),user['id'],purpose,hashlib.sha256(code.encode()).hexdigest(),iso(now()+timedelta(seconds=CODE_SECONDS)),iso()))
+    minutes=max(1,round(CODE_SECONDS/60))
+    if purpose=='verify':
+        send_demo_email(user['email'],'Verify your EchoEats email',f'Your EchoEats verification code is {code}. It expires in {minutes} minute(s).')
+    else:
+        send_demo_email(user['email'],'Reset your EchoEats password',f'Your EchoEats password reset code is {code}. It expires in {minutes} minute(s). If you did not ask for this, ignore this email.')
+
+
+def too_soon(db, user, purpose):
+    """True if a code of this purpose was sent less than RESEND_WAIT_SECONDS ago."""
+    last=one(db,'SELECT created_at FROM auth_codes WHERE user_id=? AND purpose=? ORDER BY created_at DESC LIMIT 1',(user['id'],purpose))
+    return bool(last) and dtime(last['created_at'])>now()-timedelta(seconds=RESEND_WAIT_SECONDS)
+
+
+def check_code(db, user, purpose, code):
+    """Check a submitted code. Returns None if correct, otherwise (message, status).
+
+    Wrong guesses are counted; after CODE_MAX_ATTEMPTS the code is cancelled."""
+    rec=one(db,'SELECT * FROM auth_codes WHERE user_id=? AND purpose=? AND used=0 ORDER BY created_at DESC LIMIT 1',(user['id'],purpose)) if user else None
+    if not rec: return ('Invalid or already-used code. Request a new code.',400)
+    if dtime(rec['expires_at'])<=now():
+        db.execute('UPDATE auth_codes SET used=1 WHERE id=?',(rec['id'],))
+        return ('This code has expired. Request a new code.',400)
+    if not hmac.compare_digest(rec['code_hash'],hashlib.sha256(code.encode()).hexdigest()):
+        attempts=(rec['attempts'] or 0)+1
+        db.execute('UPDATE auth_codes SET attempts=?,used=? WHERE id=?',(attempts,1 if attempts>=CODE_MAX_ATTEMPTS else 0,rec['id']))
+        if attempts>=CODE_MAX_ATTEMPTS: return ('Too many incorrect attempts. Request a new code.',429)
+        return ('Incorrect code. Check the email and try again.',400)
+    db.execute('UPDATE auth_codes SET used=1 WHERE id=?',(rec['id'],))
+    return None
+
+
+def clean_code(payload):
+    code=str(payload.get('code') or '').strip().replace(' ','')
+    if not code: fail('Enter the 6-digit code from the email.')
+    if not re.fullmatch(r'[0-9]{6}',code): fail('The code must be exactly 6 digits.')
+    return code
+
+
+def start_session(db, response, user_id):
+    token=secrets.token_urlsafe(36)
+    db.execute('INSERT INTO sessions(token_hash,user_id,last_active) VALUES(?,?,?)',(hashlib.sha256(token.encode()).hexdigest(),user_id,iso()))
+    response.set_cookie('echoeats_session',token,max_age=SESSION_SECONDS,httponly=True,samesite='lax',secure=False,path='/')
+
+
 class AuthRequest(BaseModel):
     email: str
     password: str
@@ -327,8 +417,8 @@ def signup(request:Request,payload:dict,response:Response):
     role=payload.get('role')
     business=str(payload.get('vendor_name') or '').strip()
     address=str(payload.get('address') or '').strip()
-    if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',email):fail('Enter a valid email address.')
-    if not re.search('[A-Za-z]',password) or not re.search('[0-9]',password) or len(password)<8:fail('Password must have 8+ characters with a letter and a number.')
+    if not re.fullmatch(EMAIL_RE,email):fail('Enter a valid email address.')
+    if password_problem(password):fail(password_problem(password))
     if len(name)<2 or len(name)>90:fail('Enter your full name.')
     if role not in ('consumer','vendor'):fail('Choose Consumer or Vendor.')
     if role=='vendor' and (not business or not address):fail('Vendors must enter a business name and pickup address.')
@@ -336,12 +426,76 @@ def signup(request:Request,payload:dict,response:Response):
     with connection(write=True) as db:
         if one(db,'SELECT id FROM users WHERE email=?',(email,)):fail('An account with this email already exists.',409)
         uid=ident()
-        db.execute('INSERT INTO users(id,name,email,phone,password_hash,role,vendor_name,address,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+        # New accounts start unverified (email_verified=0) and get no session yet:
+        # the user must enter the emailed code before they can log in.
+        db.execute('INSERT INTO users(id,name,email,phone,password_hash,role,vendor_name,address,created_at,email_verified) VALUES(?,?,?,?,?,?,?,?,?,0)',
                    (uid,name,email,phone,hash_pw(password),role,business,address,iso()))
-        token=secrets.token_urlsafe(36)
-        db.execute('INSERT INTO sessions(token_hash,user_id,last_active) VALUES(?,?,?)',(hashlib.sha256(token.encode()).hexdigest(),uid,iso()))
-    response.set_cookie('echoeats_session',token,max_age=SESSION_SECONDS,httponly=True,samesite='lax',secure=False,path='/')
-    return {'session':public_user(dict(id=uid,name=name,email=email,phone=phone,role=role,vendor_name=business,address=address))}
+        issue_code(db,{'id':uid,'email':email},'verify')
+    return {'session':None,'verification_required':True,'email':email,
+            'message':'Account created. Enter the 6-digit code sent to your email to activate it.'}
+
+
+@app.post('/api/auth/verify-email')
+def verify_email(payload:dict,response:Response):
+    email=str(payload.get('email') or '').strip().lower()
+    if not email: fail('Enter the email address you registered with.')
+    code=clean_code(payload)
+    with connection(write=True) as db:
+        u=one(db,'SELECT * FROM users WHERE email=?',(email,))
+        if u and u['email_verified']: fail('This email is already verified. You can log in.',409)
+        problem=check_code(db,u,'verify',code)
+        if not problem:
+            db.execute('UPDATE users SET email_verified=1 WHERE id=?',(u['id'],))
+            start_session(db,response,u['id'])   # verified users are logged straight in
+    if problem: fail(*problem)
+    return {'session':public_user(u),'message':'Email verified. Welcome to EchoEats!'}
+
+
+@app.post('/api/auth/resend-verification')
+def resend_verification(payload:dict):
+    email=str(payload.get('email') or '').strip().lower()
+    if not re.fullmatch(EMAIL_RE,email): fail('Enter a valid email address.')
+    with connection(write=True) as db:
+        u=one(db,'SELECT * FROM users WHERE email=?',(email,))
+        if u and not u['email_verified']:
+            if too_soon(db,u,'verify'): fail(f'Please wait {RESEND_WAIT_SECONDS} seconds before requesting another code.',429)
+            issue_code(db,u,'verify')
+    # Same reply whether or not the account exists, so emails cannot be discovered.
+    return {'ok':True,'message':'If this email needs verification, a new code has been sent.'}
+
+
+@app.post('/api/auth/forgot-password')
+def forgot_password(payload:dict):
+    email=str(payload.get('email') or '').strip().lower()
+    if not email: fail('Enter your account email.')
+    if not re.fullmatch(EMAIL_RE,email): fail('Enter a valid email address.')
+    with connection(write=True) as db:
+        u=one(db,'SELECT * FROM users WHERE email=?',(email,))
+        if u:
+            if too_soon(db,u,'reset'): fail(f'Please wait {RESEND_WAIT_SECONDS} seconds before requesting another code.',429)
+            issue_code(db,u,'reset')
+    # Same reply for registered and unregistered emails (no account discovery).
+    return {'ok':True,'message':'If an account exists for this email, a reset code has been sent.'}
+
+
+@app.post('/api/auth/reset-password')
+def reset_password(payload:dict):
+    email=str(payload.get('email') or '').strip().lower()
+    new=str(payload.get('new_password') or '')
+    if not email: fail('Enter your account email.')
+    code=clean_code(payload)
+    if password_problem(new): fail(password_problem(new))
+    with connection(write=True) as db:
+        u=one(db,'SELECT * FROM users WHERE email=?',(email,))
+        problem=check_code(db,u,'reset',code)
+        if not problem:
+            # New password, unlock the account, and log out every existing session.
+            # Receiving the code also proves the user owns the email address.
+            db.execute('UPDATE users SET password_hash=?,failed_attempts=0,locked_until=NULL,email_verified=1 WHERE id=?',(hash_pw(new),u['id']))
+            db.execute('DELETE FROM sessions WHERE user_id=?',(u['id'],))
+            db.execute("UPDATE auth_codes SET used=1 WHERE user_id=? AND purpose='reset'",(u['id'],))
+    if problem: fail(*problem)
+    return {'ok':True,'message':'Password updated. Log in with your new password.'}
 
 
 @app.post('/api/auth/login')
@@ -357,13 +511,14 @@ def login(payload:AuthRequest,response:Response):
             db.execute('UPDATE users SET failed_attempts=?,locked_until=? WHERE id=?',(attempts,locked_until,u['id']))
             fail_msg='Account temporarily locked for 15 minutes.' if attempts>=5 else 'Incorrect email or password.'
             # Commit failed attempt before returning error.
+        elif not u['email_verified']:
+            # Correct password but the email was never confirmed: no session.
+            fail('Please verify your email before logging in. Enter the code we emailed you.',403)
         else:
             db.execute('UPDATE users SET failed_attempts=0,locked_until=NULL WHERE id=?',(u['id'],))
-            token=secrets.token_urlsafe(36)
-            db.execute('INSERT INTO sessions(token_hash,user_id,last_active) VALUES(?,?,?)',(hashlib.sha256(token.encode()).hexdigest(),u['id'],iso()))
+            start_session(db,response,u['id'])
             fail_msg=None
     if fail_msg:fail(fail_msg,429 if attempts>=5 else 401)
-    response.set_cookie('echoeats_session',token,max_age=SESSION_SECONDS,httponly=True,samesite='lax',secure=False,path='/')
     return {'session':public_user(u)}
 
 
@@ -420,9 +575,11 @@ def snapshot(request:Request):
 
 @app.post('/api/listings')
 def create_listing(request:Request,payload:dict):
-    form=validate_listing(payload, creating=True)
     with connection(write=True) as db:
+        # Check the account first, so a consumer or visitor gets a clear permission
+        # error instead of a form validation message (Phase 3 role-test fix).
         u=get_user(request,db,role='vendor')
+        form=validate_listing(payload, creating=True)
         lid=ident();t=iso()
         db.execute('''INSERT INTO listings(id,vendor_id,name,description,category,dietary,emoji,image_url,quantity,initial_quantity,original_price,initial_price,min_price,current_price,demand_count,pickup_deadline,expires_at,pricing_curve,last_price_update,created_at)
            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
@@ -432,9 +589,9 @@ def create_listing(request:Request,payload:dict):
 
 @app.put('/api/listings/{listing_id}')
 def update_listing(listing_id:str,request:Request,payload:dict):
-    form=validate_listing(payload)
     with connection(write=True) as db:
-        u=get_user(request,db,role='vendor')
+        u=get_user(request,db,role='vendor')   # permission check before form checks
+        form=validate_listing(payload)
         food=one(db,'SELECT * FROM listings WHERE id=? AND vendor_id=?',(listing_id,u['id']))
         if not food:fail('Listing not found.',404)
         if not food['active']:fail('Inactive listings cannot be edited.',409)
