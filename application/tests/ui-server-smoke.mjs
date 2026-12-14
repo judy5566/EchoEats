@@ -55,6 +55,6 @@ assert.match(app.innerHTML,/Active listings<\/span><strong>1<\/strong>/);
 for(const listing of unavailable)assert.ok(app.innerHTML.includes(listing.name),listing.name+' must remain in vendor inventory');
 await click('add-listing');assert.match(app.innerHTML,/Price reduction curve/);
 await click('navigate',{page:'orders'});assert.match(app.innerHTML,/Customer orders/);
-await click('navigate',{page:'tasks'});assert.match(app.innerHTML,/Preparation checklist/);
+await click('navigate',{page:'tasks'});assert.match(app.innerHTML,/Preparation tasks/);
 await click('navigate',{page:'profile'});assert.match(app.innerHTML,/Account details/);
 console.log('PASS server UI smoke: home, details, signup, vendor, listing form, orders, tasks, profile');
