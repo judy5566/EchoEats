@@ -208,7 +208,16 @@ def price(food, at=None):
 
 
 def settle(db):
+    """Bring reservations and prices up to date. Called before every reservation
+    action and every 5 seconds by the background expiry thread.
+
+    1. Any 'pending' reservation whose 15-minute hold has run out becomes 'expired',
+       and its portions go back on sale (only if the listing can still be sold).
+    2. Every listing still on sale gets its dynamic price recalculated,
+       at most once every 15 minutes (PRICE_UPDATE_SECONDS).
+    """
     t=iso()
+    # Step 1: expire unpaid holds whose 15 minutes have passed and return their stock.
     expired=many(db,"SELECT * FROM reservations WHERE status='pending' AND expires_at<=?",(t,))
     for r in expired:
         db.execute("UPDATE reservations SET status='expired' WHERE id=? AND status='pending'",(r['id'],))
@@ -448,6 +457,15 @@ def deactivate_listing(listing_id:str,request:Request):
 
 @app.post('/api/reservations')
 def reserve(request:Request,payload:dict):
+    """Create a 15-minute reservation (hold) for a logged-in consumer.
+
+    The requested portions are taken out of stock straight away and the current
+    price is locked, so two consumers can never book the same last portion.
+    Errors: 'Invalid quantity.', 'Choose a whole number of portions.',
+    'Choose a valid quantity.',
+    'This food is no longer available.', 'Not enough portions are available.'
+    """
+    # Read and check the requested quantity (a whole number from 1 to 9999).
     listing_id=str(payload.get('listing_id') or '')
     try:
         qty=int(payload.get('quantity'))
@@ -455,14 +473,16 @@ def reserve(request:Request,payload:dict):
     except (TypeError,ValueError,OverflowError):fail('Invalid quantity.')
     if qty<1 or qty>9999:fail('Choose a valid quantity.')
     with connection(write=True) as db:
-        u=get_user(request,db,role='consumer')
-        settle(db)
+        u=get_user(request,db,role='consumer')   # only consumers can reserve
+        settle(db)                                  # expire old holds and update prices first
         food=one(db,'SELECT * FROM listings WHERE id=?',(listing_id,))
+        # The food must be active, before its pickup deadline and expiry, and have enough stock.
         t=iso()
         if not food or not food['active'] or food['pickup_deadline']<=t or food['expires_at']<=t:fail('This food is no longer available.',409)
         if food['quantity']<qty:fail('Not enough portions are available.',409)
         # BEGIN IMMEDIATE locks writes so two consumers cannot oversell the same stock.
         db.execute('UPDATE listings SET quantity=quantity-?,demand_count=demand_count+? WHERE id=?',(qty,qty,listing_id))
+        # Save the hold: status 'pending', the locked unit price, and an expiry 15 minutes from now.
         rid=ident()
         db.execute('''INSERT INTO reservations(id,listing_id,vendor_id,consumer_id,consumer_name,quantity,locked_unit_price,status,created_at,expires_at)
                       VALUES(?,?,?,?,?,?,?,?,?,?)''',
@@ -471,6 +491,11 @@ def reserve(request:Request,payload:dict):
 
 
 def reservation_for(db,id,user,owner):
+    """Return a reservation only if it belongs to this user.
+
+    owner is 'consumer_id' for the consumer who made it, or 'vendor_id' for the
+    vendor who sells the food. Anyone else gets 'Reservation not found.'
+    """
     r=one(db,'SELECT * FROM reservations WHERE id=?',(id,))
     if not r or r[owner]!=user['id']:fail('Reservation not found.',404)
     return r
@@ -478,6 +503,13 @@ def reservation_for(db,id,user,owner):
 
 @app.post('/api/reservations/{reservation_id}/cancel')
 def cancel_reservation(reservation_id:str,request:Request):
+    """Cancel a consumer's reservation and put its portions back on sale.
+
+    - A 'pending' (unpaid) hold can be cancelled at any time.
+    - A 'confirmed' (paid) order can be cancelled only before the pickup deadline;
+      a simulated refund time is recorded (no real money moves).
+    Stock is only returned if the listing is still active and on sale.
+    """
     with connection(write=True) as db:
         u=get_user(request,db,role='consumer')
         settle(db)
@@ -486,19 +518,28 @@ def cancel_reservation(reservation_id:str,request:Request):
         food=one(db,'SELECT * FROM listings WHERE id=?',(r['listing_id'],))
         if r['status']=='confirmed' and (not food or food['pickup_deadline']<=iso()):
             fail('The pickup cancellation deadline has passed.',409)
+        # Mark it cancelled; paid orders also get a demo refund time.
         db.execute("UPDATE reservations SET status='cancelled',refunded_at=? WHERE id=?",(iso() if r['status']=='confirmed' else None,reservation_id))
         t=iso()
+        # Return the portions to stock if the food can still be sold.
         db.execute('UPDATE listings SET quantity=quantity+? WHERE id=? AND active=1 AND pickup_deadline>? AND expires_at>?',(r['quantity'],r['listing_id'],t,t))
     return {'ok':True,'demo_refund':r['status']=='confirmed'}
 
 
 @app.post('/api/reservations/{reservation_id}/pay')
 def demo_pay(reservation_id:str,request:Request):
+    """Simulated checkout: turn a pending hold into a confirmed order.
+
+    Only works while the 15-minute hold is still active and unpaid
+    (otherwise: 'Reservation expired or already paid.'). Generates a unique
+    pickup code such as EE-206B3A42. No card details are collected.
+    """
     with connection(write=True) as db:
         u=get_user(request,db,role='consumer')
         settle(db)
         r=reservation_for(db,reservation_id,u,'consumer_id')
         if r['status']!='pending' or r['expires_at']<=iso():fail('Reservation expired or already paid.',409)
+        # Random, hard-to-guess pickup code: 'EE-' + 8 hexadecimal characters.
         code='EE-'+secrets.token_hex(4).upper()
         db.execute("UPDATE reservations SET status='confirmed',pickup_code=?,paid_at=? WHERE id=?",(code,iso(),reservation_id))
         return one(db,'SELECT * FROM reservations WHERE id=?',(reservation_id,))
@@ -506,6 +547,12 @@ def demo_pay(reservation_id:str,request:Request):
 
 @app.post('/api/reservations/{reservation_id}/collect')
 def collect(reservation_id:str,request:Request):
+    """Vendor confirms pickup: a 'confirmed' order becomes 'collected'.
+
+    Only the vendor who sells the food can do this, and only for confirmed
+    (paid) orders ('Only confirmed orders can be collected.'). The vendor
+    compares the customer's pickup code by eye before clicking.
+    """
     with connection(write=True) as db:
         u=get_user(request,db,role='vendor')
         r=reservation_for(db,reservation_id,u,'vendor_id')
