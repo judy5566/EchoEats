@@ -11,7 +11,8 @@ EchoEats is a student-developed web application designed to reduce food waste by
 
 ### For consumers
 
-- Register and log in to a consumer account.
+- Register a consumer account, confirm the email with a 6-digit verification code, log in and log out.
+- Reset a forgotten password with an emailed reset code.
 - Explore available food listings, search and filter offers, and view item details, discounted prices, quantities, and pickup information.
 - Reserve available food at a locked price and quantity for **15 minutes**.
 - View a reservation's status and remaining hold time; cancel a pending reservation or allow it to expire.
@@ -20,11 +21,21 @@ EchoEats is a student-developed web application designed to reduce food waste by
 
 ### For vendors
 
-- Register and log in to a vendor account.
+- Register a vendor account (business name and pickup address), verify the email, log in and log out.
 - Create and manage food listings, available quantities, pickup details, and initial/minimum prices.
 - Use dynamic pricing based on remaining time and customer demand. The design supports linear, exponential, and stepped pricing, while respecting the vendor's minimum price.
 - View customer orders and confirm collection by matching the customer's pickup code.
 - Organize preparation tasks, including their priorities and completion status.
+
+### Accounts and security
+
+- Consumers and vendors see different menus and pages. The server also checks the account type, so a consumer cannot add listings and a vendor cannot reserve food.
+- New accounts must confirm their email with a **6-digit code** before they can log in. Codes expire after **15 minutes**, stop working after 5 wrong tries, and a new code can be requested once every 60 seconds.
+- **Forgot password?** sends a reset code to the account email. After a reset, the old password stops working and the user is logged out everywhere.
+- Passwords need at least 8 characters with a letter and a number. They are stored as salted PBKDF2 hashes, never as plain text. Five wrong passwords lock the account for 15 minutes.
+- All accounts are saved in the SQLite database file `application/echoeats.sqlite3`, so they stay after the website is closed and restarted.
+
+> **About the emails:** EchoEats is a local demonstration and has no mail server. Verification and reset emails are shown in the Terminal/command window that runs EchoEats **and** saved to `application/demo_inbox.txt`. Open either one to read the code.
 
 ### Reservation and inventory rules
 
@@ -50,7 +61,7 @@ The architecture analysis in Assignment 2 compared a Layered Modular Monolith wi
 ### Prerequisites
 
 - A computer running **macOS or Windows**.
-- **Python 3** installed on the computer.
+- **Python 3.10 or later** installed on the computer ([python.org/downloads](https://www.python.org/downloads/)). On Windows, tick **Add python.exe to PATH** during installation.
 - A modern web browser (such as Safari or Chrome).
 - An internet connection for the first setup if the startup script needs to install Python packages.
 
@@ -97,7 +108,14 @@ For testing the application, use these **demo-only** accounts:
 
 These are demonstration credentials, **not real-user accounts**. Do not reuse the demo password for a personal account.
 
-### 5. Try the main user flows
+### 5. Create your own account (optional)
+
+1. Click **Log in / Sign up**, then the **Sign up** tab.
+2. Choose **Consumer** or **Vendor**, fill in your details, and click **Create account**.
+3. The **Verify your email** screen opens. Find the 6-digit code in the Terminal/command window (or in `application/demo_inbox.txt`), type it in and click **Verify email**. You are now logged in.
+4. Forgot your password? On the log-in screen click **Forgot password?**, enter your email, read the reset code the same way, and choose a new password.
+
+### 6. Try the main user flows
 
 **Consumer:** Log in → Explore food listings → Open food details → Choose available portions → Reserve for 15 minutes → Open **My reservations** → Confirm demo checkout → View the pickup code.
 
@@ -105,9 +123,22 @@ These are demonstration credentials, **not real-user accounts**. Do not reuse th
 
 A reservation that is not checked out within 15 minutes expires; the checkout option is removed and eligible stock is returned to availability.
 
-### 6. Stop the application
+### 7. Stop the application
 
 Return to the Terminal or command window running EchoEats and press **Control + C**. Close the browser tab when finished.
+
+## Running the automated tests
+
+From the `application` folder (with the website **not** running, or on another port):
+
+```bash
+python3 tests/full_workflow.py      # 12 end-to-end checks of the main flows
+python3 tests/accounts_phase3.py    # 44 account, verification, role, reset and persistence checks
+```
+
+The tests need two extra packages once: `python3 -m pip install requests httpx`.
+
+Each test starts its own copy of the server with a temporary database, so your real data is not changed.
 
 ## Troubleshooting
 
@@ -118,6 +149,9 @@ Return to the Terminal or command window running EchoEats and press **Control + 
 | Python packages cannot be installed | Check the internet connection and review the package installation error shown in the startup window. |
 | Website says the port is already in use | Close any other copy of EchoEats before starting it again. |
 | Demo login fails | Use the correct account type and enter the email and password exactly as shown above. |
+| "Please verify your email before logging in" | Open the verification code from the Terminal window or `application/demo_inbox.txt` and enter it on the **Verify your email** screen. Use **Send a new code** if it expired. |
+| "Account temporarily locked" | Five wrong passwords lock the account for 15 minutes. Wait, or use **Forgot password?**. |
+| I want to start again with fresh data | Stop EchoEats, delete `application/echoeats.sqlite3`, and start it again. The demo accounts and sample food are recreated. |
 | A reservation cannot be checked out | Confirm that it is still Pending and that the 15-minute hold has not expired. |
 | Checkout does not request card details | This is expected: payments and refunds are simulated for the student prototype. |
 
@@ -130,6 +164,18 @@ Return to the Terminal or command window running EchoEats and press **Control + 
 - [UI/UX designs](wireframe/)
 
 ## Project team
+
+### Phase 3 responsibilities
+
+| Member | Phase 3 responsibility |
+| --- | --- |
+| **Jude** | Accounts, authentication, email verification, password reset, database; GitHub, README and final code verification |
+| **Abdulla** | Vendor listings, inventory and dynamic pricing; feature and validation testing |
+| **Noora** | Consumer interface, search and filters; external user testing and improvements |
+| **Naeema** | Reservations, checkout and pickups; complete user manual |
+| **Mariam** | Preparation tasks and localStorage; sequence diagram, technical explanation and final report |
+
+### Earlier phases
 
 - **Naeema** — Sprint 1 Scrum Master; Sprint 2 architecture analysis and UML component design.
 - **Noora** — GitHub and report organization; Sprint 2 Scrum Master.
